@@ -365,8 +365,27 @@ def staff_auth(role=None):
 
 @app.after_request
 def headers(r):
-    r.headers["X-Content-Type-Options"] = "nosniff"; r.headers["Referrer-Policy"] = "same-origin"; return r
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "same-origin"
 
+    allowed_origins = {
+        "https://www.atirisconsultancy.com",
+        "https://atirisconsultancy.com",
+    }
+
+    origin = request.headers.get("Origin")
+
+    if origin in allowed_origins:
+        r.headers["Access-Control-Allow-Origin"] = origin
+        r.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        )
+        r.headers["Access-Control-Allow-Headers"] = (
+            "Content-Type, Authorization"
+        )
+        r.headers["Vary"] = "Origin"
+
+    return r
 
 @app.get("/config.js")
 def config_js():
