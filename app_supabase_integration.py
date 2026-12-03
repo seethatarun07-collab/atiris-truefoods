@@ -821,7 +821,18 @@ def order_create():
     b = body(); oid = clean(b.get("id"), 20); name = clean(b.get("name"), 100); phone = norm_ph(b.get("phone")); pin = clean(b.get("pincode"), 6)
     if not re.fullmatch(r"TF\d{4,10}", oid): return jsonify(error="Invalid order id."), 400
     if not name or not phone: return jsonify(error="Name and a valid 10-digit mobile number are required."), 400
-    if not pin_ok(pin): return jsonify(error="We are not serving this PIN code yet."), 422
+    if not re.fullmatch(r"[1-9]\d{5}", pin):
+        return jsonify(error="A valid 6-digit PIN code is required."), 422
+    try:
+        lat, lng = float(b.get("lat")), float(b.get("lng"))
+    except (TypeError, ValueError):
+        return jsonify(error="A verified location is required."), 422
+    if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+        return jsonify(error="Invalid location coordinates."), 422
+    service_result = check_service(lat, lng)
+    if service_result.get("status") != "serviceable":
+        return jsonify(error="We are not serving this location yet.",
+                       serviceability=service_result), 422
     try: amt = int(round(float(b.get("amt"))))
     except (TypeError, ValueError): return jsonify(error="Invalid amount."), 400
     if not 0 <= amt <= 1_000_000: return jsonify(error="Invalid amount."), 400
