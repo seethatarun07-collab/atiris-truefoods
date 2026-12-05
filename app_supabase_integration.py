@@ -165,6 +165,52 @@ else:
 db.setdefault("orders", [])
 db.setdefault("events", [])
 db.setdefault("service_pins", ["500-509"])
+# DEPLOYMENT GEOJSON READ-ONLY OVERRIDE
+# Use the packaged polygon for serviceability without writing it to Supabase.
+_existing_serviceability = db.get("serviceability")
+_existing_features = (
+    _existing_serviceability.get("features")
+    if isinstance(_existing_serviceability, dict)
+    and _existing_serviceability.get("type") == "FeatureCollection"
+    else None
+)
+if USE_SUPABASE and not (
+    isinstance(_existing_features, list) and len(_existing_features) > 0
+):
+    _polygon_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "atiris_true_foods_serviceability.geojson",
+    )
+    try:
+        with open(_polygon_path, encoding="utf-8") as _polygon_file:
+            _polygon_data = json.load(_polygon_file)
+
+        _polygon_valid = (
+            isinstance(_polygon_data, dict)
+            and _polygon_data.get("type") == "FeatureCollection"
+            and isinstance(_polygon_data.get("features"), list)
+            and len(_polygon_data["features"]) > 0
+            and all(
+                isinstance(_feature, dict)
+                and isinstance(_feature.get("geometry"), dict)
+                and _feature["geometry"].get("type") in ("Polygon", "MultiPolygon")
+                and isinstance(_feature["geometry"].get("coordinates"), list)
+                for _feature in _polygon_data["features"]
+            )
+        )
+
+        if _polygon_valid:
+            db["serviceability"] = _polygon_data
+            print(
+                "Deployment GeoJSON loaded for serviceability:",
+                len(_polygon_data["features"]),
+                "feature(s)",
+            )
+        else:
+            print("WARNING: Deployment GeoJSON has an invalid structure; keeping existing serviceability data.")
+    except (OSError, json.JSONDecodeError) as _polygon_error:
+        print("WARNING: Deployment GeoJSON could not be loaded:", _polygon_error)
+
 _supabase_previous_snapshot = (
     copy.deepcopy(db) if USE_SUPABASE else None
 )
@@ -492,8 +538,20 @@ def serviceability(): return jsonify(db["serviceability"])
 
 @app.post("/api/truefoods/serviceability/check")
 def sv_check():
-    try: lat, lng = float(body().get("lat")), float(body().get("lng"))
-    except (TypeError, ValueError): return jsonify(error="lat and lng are required."), 400
+    try:
+        payload = body()
+        lat, lng = float(payload.get("lat")), float(payload.get("lng"))
+    except (TypeError, ValueError):
+        return jsonify(error="lat and lng are required."), 400
+
+    if not (
+        math.isfinite(lat)
+        and math.isfinite(lng)
+        and -90 <= lat <= 90
+        and -180 <= lng <= 180
+    ):
+        return jsonify(error="Invalid delivery coordinates."), 400
+
     return jsonify(check_service(lat, lng))
 
 
@@ -615,7 +673,7 @@ def staff_me(): return jsonify(g.staff)
 
 
 @app.get("/api/admin/overview")
-@staff_auth()
+@staff_auth("admin")
 def overview():
     sv = {}
     for x in db["bookings"]:
@@ -626,12 +684,12 @@ def overview():
 
 
 @app.get("/api/admin/bookings")
-@staff_auth()
+@staff_auth("admin")
 def bookings(): return jsonify(db["bookings"])
 
 
 @app.patch("/api/admin/bookings/<bid>")
-@staff_auth()
+@staff_auth("admin")
 def booking_status(bid):
     x = next((r for r in db["bookings"] if r["id"] == bid), None)
     if not x: return jsonify(error="Not found."), 404
@@ -642,19 +700,19 @@ def booking_status(bid):
 
 
 @app.get("/api/admin/enquiries")
-@staff_auth()
+@staff_auth("admin")
 def enquiries(): return jsonify(db["enquiries"])
 
 
 @app.get("/api/admin/customers")
-@staff_auth()
+@staff_auth("admin")
 def customers():
     return jsonify([{"email": e, "name": u["name"], "phone": u.get("phone", ""), "created": u.get("created"),
                      "couponUsed": u["coupon"]["used"], "google": bool(u.get("google"))} for e, u in db["users"].items()])
 
 
 @app.get("/api/admin/affiliates")
-@staff_auth()
+@staff_auth("admin")
 def affiliates(): return jsonify({c: aff_public(c, a) for c, a in db["affiliates"].items()})
 
 
@@ -783,7 +841,7 @@ def serviceability_pin():
 
 
 @app.get("/api/admin/service-pins")
-@staff_auth()
+@staff_auth("admin")
 def get_pins(): return jsonify(pins=db["service_pins"])
 
 
@@ -827,12 +885,17 @@ def order_create():
         lat, lng = float(b.get("lat")), float(b.get("lng"))
     except (TypeError, ValueError):
         return jsonify(error="A verified location is required."), 422
-    if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+    if not (
+        math.isfinite(lat) and math.isfinite(lng)
+        and -90 <= lat <= 90 and -180 <= lng <= 180
+    ):
         return jsonify(error="Invalid location coordinates."), 422
     service_result = check_service(lat, lng)
     if service_result.get("status") != "serviceable":
-        return jsonify(error="We are not serving this location yet.",
-                       serviceability=service_result), 422
+        return jsonify(
+            error="We are not serving this location yet.",
+            serviceability=service_result
+        ), 422
     try: amt = int(round(float(b.get("amt"))))
     except (TypeError, ValueError): return jsonify(error="Invalid amount."), 400
     if not 0 <= amt <= 1_000_000: return jsonify(error="Invalid amount."), 400
@@ -866,7 +929,7 @@ def order_status(oid):
 
 
 @app.get("/api/admin/orders")
-@staff_auth()
+@staff_auth("admin")
 def admin_orders(): return jsonify(db["orders"])
 
 
