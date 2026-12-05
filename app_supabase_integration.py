@@ -4,6 +4,7 @@ Serves public/index.html and the /api used by it: customer accounts, orders, pin
 serviceability, staff login, and the Promoter Club (affiliate links, promoter logins, analytics).
 """
 import copy
+import math
 import base64, hashlib, hmac, json, math, os, re, secrets, sys, threading, time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -164,57 +165,12 @@ else:
 
 db.setdefault("orders", [])
 db.setdefault("events", [])
-db.setdefault("service_pins", ["500-509"])
-# DEPLOYMENT GEOJSON READ-ONLY OVERRIDE
-# Use the packaged polygon for serviceability without writing it to Supabase.
-_existing_serviceability = db.get("serviceability")
-_existing_features = (
-    _existing_serviceability.get("features")
-    if isinstance(_existing_serviceability, dict)
-    and _existing_serviceability.get("type") == "FeatureCollection"
-    else None
-)
-if USE_SUPABASE and not (
-    isinstance(_existing_features, list) and len(_existing_features) > 0
-):
-    _polygon_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "atiris_true_foods_serviceability.geojson",
-    )
-    try:
-        with open(_polygon_path, encoding="utf-8") as _polygon_file:
-            _polygon_data = json.load(_polygon_file)
-
-        _polygon_valid = (
-            isinstance(_polygon_data, dict)
-            and _polygon_data.get("type") == "FeatureCollection"
-            and isinstance(_polygon_data.get("features"), list)
-            and len(_polygon_data["features"]) > 0
-            and all(
-                isinstance(_feature, dict)
-                and isinstance(_feature.get("geometry"), dict)
-                and _feature["geometry"].get("type") in ("Polygon", "MultiPolygon")
-                and isinstance(_feature["geometry"].get("coordinates"), list)
-                for _feature in _polygon_data["features"]
-            )
-        )
-
-        if _polygon_valid:
-            db["serviceability"] = _polygon_data
-            print(
-                "Deployment GeoJSON loaded for serviceability:",
-                len(_polygon_data["features"]),
-                "feature(s)",
-            )
-        else:
-            print("WARNING: Deployment GeoJSON has an invalid structure; keeping existing serviceability data.")
-    except (OSError, json.JSONDecodeError) as _polygon_error:
-        print("WARNING: Deployment GeoJSON could not be loaded:", _polygon_error)
-
 _supabase_previous_snapshot = (
     copy.deepcopy(db) if USE_SUPABASE else None
 )
 
+
+db.setdefault("service_pins", ["500-509"])
 
 def save():
     global _supabase_previous_snapshot
@@ -275,8 +231,19 @@ def in_geom(geom, x, y):
     return any(in_ring(x, y, p[0]) and not any(in_ring(x, y, h) for h in p[1:]) for p in polys)
 
 
+def effective_serviceability():
+    # GeoJSON is the primary service-area source; stored zones are the fallback.
+    if _serviceability_fallback.get("features"):
+        return _serviceability_fallback
+    stored = db.get("serviceability")
+    if isinstance(stored, dict) and stored.get("features"):
+        return stored
+    return {"type": "FeatureCollection", "features": []}
+
+
 def check_service(lat, lng):
-    zones = [f for f in db["serviceability"].get("features", []) if (f.get("properties") or {}).get("active") is not False]
+    data = effective_serviceability()
+    zones = [f for f in data.get("features", []) if (f.get("properties") or {}).get("active") is not False]
     t = now()
     if not zones:
         return {"status": "pending", "checkedAt": t}
@@ -304,6 +271,22 @@ def valid_geojson(o):
                             or abs(c[0]) > 180 or abs(c[1]) > 90):
                         return f"Feature {i}: invalid coordinate."
     return ""
+
+
+# Read-only service-area fallback. Never write this file's data to Supabase.
+_serviceability_fallback = {"type": "FeatureCollection", "features": []}
+_serviceability_file = os.path.join(BASE, "atiris_true_foods_serviceability.geojson")
+try:
+    with open(_serviceability_file, encoding="utf-8") as _f:
+        _local_geojson = json.load(_f)
+    _geojson_error = valid_geojson(_local_geojson)
+    if not _geojson_error and _local_geojson.get("features"):
+        _serviceability_fallback = _local_geojson
+        print(f"Read-only serviceability fallback loaded: {len(_local_geojson['features'])} feature(s)")
+    else:
+        print(f"WARNING: GeoJSON fallback not loaded: {_geojson_error or 'no features'}")
+except (OSError, json.JSONDecodeError) as _exc:
+    print(f"WARNING: Could not load GeoJSON fallback: {_exc}")
 
 
 def parse_location(l):
@@ -396,18 +379,60 @@ def opt_user(fn):
     return w
 
 
+def get_staff_record(username):
+    """Read the existing Supabase admin record; never create or modify staff."""
+    if not username:
+        return None
+
+    if username == "truefoods_admin":
+        try:
+            from supabase_storage import client
+
+            response = (
+                client.table("staff")
+                .select("username,data")
+                .eq("username", "truefoods_admin")
+                .limit(1)
+                .execute()
+            )
+            rows = response.data or []
+            if not rows:
+                return None
+
+            record = rows[0].get("data")
+            if not isinstance(record, dict):
+                return None
+            return record
+        except Exception as exc:
+            print(
+                "Supabase staff lookup failed; authentication denied "
+                f"({type(exc).__name__})."
+            )
+            return None
+
+    record = db.get("staff", {}).get(username)
+    return record if isinstance(record, dict) else None
+
+
 def staff_auth(role=None):
     def deco(fn):
         @wraps(fn)
         def w(*a, **kw):
-            t = read_tok("tf_staff"); s = db["staff"].get(t["u"]) if t else None
-            if not s: return jsonify(error="Staff login required."), 401
-            if role == "admin" and s["role"] != "admin": return jsonify(error="Admin only."), 403
-            g.staff = {"u": t["u"], "role": s["role"]}
+            token = read_tok("tf_staff")
+            username = token.get("u") if token else None
+            staff = get_staff_record(username)
+
+            if not staff:
+                return jsonify(error="Staff login required."), 401
+
+            staff_role = staff.get("role")
+            if role == "admin" and staff_role != "admin":
+                return jsonify(error="Admin only."), 403
+
+            g.staff = {"u": username, "role": staff_role}
             return fn(*a, **kw)
         return w
     return deco
-
 
 @app.after_request
 def headers(r):
@@ -432,6 +457,8 @@ def headers(r):
         r.headers["Vary"] = "Origin"
 
     return r
+
+
 
 @app.get("/config.js")
 def config_js():
@@ -533,16 +560,16 @@ def catalog():
 
 
 @app.get("/api/truefoods/serviceability")
-def serviceability(): return jsonify(db["serviceability"])
+def serviceability(): return jsonify(effective_serviceability())
 
 
 @app.post("/api/truefoods/serviceability/check")
 def sv_check():
+    b = body()
     try:
-        payload = body()
-        lat, lng = float(payload.get("lat")), float(payload.get("lng"))
+        lat, lng = float(b.get("lat")), float(b.get("lng"))
     except (TypeError, ValueError):
-        return jsonify(error="lat and lng are required."), 400
+        return jsonify(error="Invalid delivery coordinates."), 400
 
     if not (
         math.isfinite(lat)
@@ -657,10 +684,24 @@ def enquiry():
 @app.post("/api/staff/login")
 @limit(10, 900)
 def staff_login():
-    b = body(); u = clean(b.get("username"), 40); s = db["staff"].get(u)
-    if not s or not check_pw(b.get("password") or "", s["hash"]): return jsonify(error="Incorrect username or password."), 401
-    return set_sess(jsonify(username=u, role=s["role"]), "tf_staff", {"u": u})
+    b = body()
+    username = clean(b.get("username"), 40)
+    password = b.get("password") or ""
 
+    staff = get_staff_record(username)
+    if (
+        not staff
+        or not staff.get("hash")
+        or not staff.get("role")
+        or not check_pw(password, staff["hash"])
+    ):
+        return jsonify(error="Incorrect username or password."), 401
+
+    return set_sess(
+        jsonify(username=username, role=staff["role"]),
+        "tf_staff",
+        {"u": username},
+    )
 
 @app.post("/api/staff/logout")
 def staff_logout():
@@ -721,11 +762,11 @@ def affiliates(): return jsonify({c: aff_public(c, a) for c, a in db["affiliates
 def aff_create():
     """Create a promoter link + login. The password is returned once; only a hash is stored."""
     b = body(); label = clean(b.get("label") or b.get("name"), 60)
-    try: pct = max(1, min(50, rnd(float(b.get("percent")))))
+    try: pct = rnd(float(b.get("percent")))
     except (TypeError, ValueError): pct = 0
     try: com = max(0.0, min(50.0, float(b.get("commission") or 0)))
     except (TypeError, ValueError): com = 0.0
-    if not label or not pct: return jsonify(error="Name and discount % (1–50) required."), 400
+    if not label or not 1 <= pct <= 18: return jsonify(error="Name and discount between 1% and 18% required."), 400
     code = re.sub(r"[^A-Za-z0-9]", "", label).upper()[:12] or "AFF"; pw = gen_pw()
     with LOCK:
         while code in db["affiliates"]: code = code[:10] + str(secrets.randbelow(90) + 10)
@@ -747,8 +788,13 @@ def aff_update(code):
             try: a["commission"] = max(0.0, min(50.0, float(b["commission"])))
             except (TypeError, ValueError): return jsonify(error="Invalid commission."), 400
         if "percent" in b:
-            try: a["percent"] = max(1, min(50, rnd(float(b["percent"]))))
-            except (TypeError, ValueError): return jsonify(error="Invalid discount."), 400
+            try:
+                pct = rnd(float(b["percent"]))
+            except (TypeError, ValueError):
+                return jsonify(error="Invalid discount."), 400
+            if not 1 <= pct <= 18:
+                return jsonify(error="Discount must be between 1% and 18%."), 400
+            a["percent"] = pct
         save()
     return jsonify(aff_public(code.upper(), a))
 
@@ -854,7 +900,6 @@ def set_pins():
     with LOCK: db["service_pins"] = [str(p).strip() for p in pins]; save()
     return jsonify(pins=db["service_pins"])
 
-
 # ---------------------------------------------------------------- customer registration (mirror of the front-end form)
 @app.post("/api/users/register")
 @limit(10, 3600)
@@ -885,17 +930,12 @@ def order_create():
         lat, lng = float(b.get("lat")), float(b.get("lng"))
     except (TypeError, ValueError):
         return jsonify(error="A verified location is required."), 422
-    if not (
-        math.isfinite(lat) and math.isfinite(lng)
-        and -90 <= lat <= 90 and -180 <= lng <= 180
-    ):
+    if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
         return jsonify(error="Invalid location coordinates."), 422
     service_result = check_service(lat, lng)
     if service_result.get("status") != "serviceable":
-        return jsonify(
-            error="We are not serving this location yet.",
-            serviceability=service_result
-        ), 422
+        return jsonify(error="We are not serving this location yet.",
+                       serviceability=service_result), 422
     try: amt = int(round(float(b.get("amt"))))
     except (TypeError, ValueError): return jsonify(error="Invalid amount."), 400
     if not 0 <= amt <= 1_000_000: return jsonify(error="Invalid amount."), 400
