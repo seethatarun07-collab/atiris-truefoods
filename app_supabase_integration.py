@@ -341,7 +341,7 @@ def index():
 
 def set_sess(resp, name, payload):
     tok = jwt.encode({**payload, "exp": datetime.now(timezone.utc) + timedelta(days=7)}, JWT_SECRET, algorithm="HS256")
-    resp.set_cookie(name, tok, httponly=True, samesite="Lax", secure=PROD, max_age=7 * 86400)
+    resp.set_cookie(name, tok, httponly=True, samesite=("None" if PROD else "Lax"), secure=PROD, max_age=7 * 86400)
     return resp
 
 
@@ -454,6 +454,7 @@ def headers(r):
         r.headers["Access-Control-Allow-Headers"] = (
             "Content-Type, Authorization"
         )
+        r.headers["Access-Control-Allow-Credentials"] = "true"
         r.headers["Vary"] = "Origin"
 
     return r
