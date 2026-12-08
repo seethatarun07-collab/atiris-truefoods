@@ -73,6 +73,7 @@ def load_snapshot():
             {"type": "FeatureCollection", "features": []}
         ),
         "catalog": settings.get("catalog", {}),
+        "coupons": settings.get("truefoods_coupons", {}),
         "service_pins": settings.get("service_pins", []),
         "orders": [row["data"] for row in orders],
         "events": [row["data"] for row in events],
@@ -129,7 +130,7 @@ def sync_snapshot(snapshot, previous_snapshot):
         }
 
     # App settings
-    setting_keys = ("seq", "catalog", "serviceability", "service_pins")
+    setting_keys = ("seq", "catalog", "serviceability", "service_pins", "truefoods_coupons")
     current_settings = {
         key: snapshot[key]
         for key in setting_keys

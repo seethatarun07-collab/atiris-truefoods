@@ -37,3 +37,4 @@ gunicorn==23.0.0
 google-auth
 
 PyJWT
+indiapins==1.1.0

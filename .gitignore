@@ -10,3 +10,6 @@ node_modules/
 data/
 *.bak
 *.tmp
+venv/
+venv_new/
+db.json

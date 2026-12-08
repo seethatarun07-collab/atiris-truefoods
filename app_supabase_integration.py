@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 import importlib
 import bcrypt
+import indiapins
 import jwt
 from flask import Flask, g, jsonify, request
 from dotenv import load_dotenv
@@ -146,6 +147,7 @@ db = {
     "staff": {},
     "serviceability": {"type": "FeatureCollection", "features": []},
     "catalog": DEFAULT_CATALOG,
+    "coupons": {},
 }
 
 USE_SUPABASE = os.getenv("USE_SUPABASE", "false").lower() == "true"
@@ -341,7 +343,7 @@ def index():
 
 def set_sess(resp, name, payload):
     tok = jwt.encode({**payload, "exp": datetime.now(timezone.utc) + timedelta(days=7)}, JWT_SECRET, algorithm="HS256")
-    resp.set_cookie(name, tok, httponly=True, samesite=("None" if PROD else "Lax"), secure=PROD, max_age=7 * 86400)
+    resp.set_cookie(name, tok, httponly=True, samesite=("None" if PROD else "Lax"), secure=PROD, max_age=7 * 86400, path="/")
     return resp
 
 
@@ -901,6 +903,50 @@ def set_pins():
     with LOCK: db["service_pins"] = [str(p).strip() for p in pins]; save()
     return jsonify(pins=db["service_pins"])
 
+@app.post("/api/admin/serviceability/pincode")
+@staff_auth()
+def admin_check_pincode():
+    pin = str(body().get("pincode", "")).strip()
+    if not re.fullmatch(r"[1-9]\d{5}", pin):
+        return jsonify(error="Enter a valid 6-digit PIN code."), 400
+
+    if not pin_ok(pin):
+        return jsonify(status="not_serviceable",
+                       error="This PIN code is not in the approved PIN-code list."), 422
+
+    offices = [
+        x for x in indiapins.matching(pin)
+        if x.get("DeliveryStatus") == "Delivery"
+    ]
+
+    for office in offices:
+        try:
+            lat = float(office["Latitude"])
+            lng = float(office["Longitude"])
+        except (TypeError, ValueError, KeyError):
+            continue
+
+        if not math.isfinite(lat) or not math.isfinite(lng):
+            continue
+
+        result = check_service(lat, lng)
+        if result.get("status") == "serviceable":
+            return jsonify(
+                status="serviceable",
+                pincode=pin,
+                lat=lat,
+                lng=lng,
+                postOffice=office.get("Name", ""),
+                district=office.get("District", ""),
+                state=office.get("State", ""),
+                serviceability=result
+            )
+
+    return jsonify(
+        status="not_serviceable",
+        error="No delivery post-office location for this PIN code is inside the Atiris delivery boundary."
+    ), 422
+
 # ---------------------------------------------------------------- customer registration (mirror of the front-end form)
 @app.post("/api/users/register")
 @limit(10, 3600)
@@ -920,6 +966,7 @@ STAGES = ("Booked", "Team call", "Delivery scheduled", "Delivered")
 
 
 @app.post("/api/orders")
+@opt_user
 @limit(30, 3600)
 def order_create():
     b = body(); oid = clean(b.get("id"), 20); name = clean(b.get("name"), 100); phone = norm_ph(b.get("phone")); pin = clean(b.get("pincode"), 6)
@@ -950,7 +997,7 @@ def order_create():
                "name": name, "phone": phone, "email": clean(b.get("email"), 120).lower(), "pincode": pin,
                "city": clean(b.get("city"), 80), "state": clean(b.get("state"), 60), "addr": clean(b.get("msg") or b.get("addr"), 400),
                "basket": clean(b.get("basket"), 800), "add": clean(b.get("add"), 400), "pay": clean(b.get("pay"), 40),
-               "amt": amt, "aff": code if aff else ""}
+               "amt": amt, "aff": code if aff else "", "acct": g.email or ""}
         db["orders"].insert(0, rec)
         if aff: aff["bookings"] = aff.get("bookings", 0) + 1
         save()
@@ -961,18 +1008,233 @@ def order_create():
 @staff_auth()
 def order_status(oid):
     st = body().get("status")
-    if st not in STAGES: return jsonify(error="Invalid status."), 400
+    if st not in ("Delivery scheduled", "Delivered"):
+        return jsonify(error="Use the order confirmation action for the Team call stage."), 400
     with LOCK:
-        o = next((x for x in db["orders"] if oid in (x["id"], x.get("clientId"))), None)
-        if not o: return jsonify(error="Not found."), 404
-        o["stage"] = st; save()
-    return jsonify(o)
+        o = next((x for x in db["orders"] if oid in (x.get("id"), x.get("clientId"))), None)
+        if not o:
+            return jsonify(error="Not found."), 404
+        if o.get("cancelled"):
+            return jsonify(error="Cancelled orders cannot be updated."), 409
+        current = o.get("stage", "Booked")
+        allowed = {"Team call": "Delivery scheduled", "Delivery scheduled": "Delivered"}
+        if allowed.get(current) != st:
+            return jsonify(error="Invalid order progression. Current stage: " + current), 409
+        o["stage"] = st
+        o.setdefault("orderAudit", []).append({
+            "action": "Order stage changed to " + st,
+            "at": now(),
+            "by": g.staff["u"]
+        })
+        save()
+    return jsonify(ok=True, order=o)
+
 
 
 @app.get("/api/admin/orders")
 @staff_auth("admin")
 def admin_orders(): return jsonify(db["orders"])
 
+
+
+@app.get("/api/my/orders")
+@user_auth
+def my_orders():
+    email = g.email
+    with LOCK:
+        mine = [
+            {k: o.get(k) for k in (
+                "id", "clientId", "t", "name", "phone", "email",
+                "addr", "city", "state", "pincode", "basket",
+                "amt", "subtotal", "coupon", "couponCode", "add", "pay",
+                "stage", "cancelled", "cancelReason", "serviceability"
+            ) if k in o}
+            for o in db["orders"]
+            if o.get("acct") == email
+            or (not o.get("acct") and (o.get("email") or "").lower() == email.lower())
+        ]
+    return jsonify(orders=mine)
+
+
+@app.get("/api/admin/coupons")
+@staff_auth("admin")
+def coupons_list():
+    return jsonify(db.get("coupons", {}))
+
+
+@app.post("/api/admin/coupons")
+@staff_auth("admin")
+def coupon_create():
+    b = body()
+    code = clean(b.get("code"), 20).upper()
+    kind = clean(b.get("type"), 10).lower()
+    try:
+        value = float(b.get("value"))
+    except (TypeError, ValueError):
+        value = 0
+
+    expires = clean(b.get("expires"), 10)
+    raw_limit = b.get("limit")
+
+    if not re.fullmatch(r"[A-Z0-9_-]{3,20}", code):
+        return jsonify(error="Invalid coupon code."), 400
+    if kind not in ("percent", "fixed") or not math.isfinite(value) or value <= 0:
+        return jsonify(error="Enter a valid discount type and value."), 400
+    if kind == "percent" and value > 100:
+        return jsonify(error="Percentage discount cannot exceed 100%."), 400
+    if kind == "fixed" and value > 1000000:
+        return jsonify(error="Fixed discount is too high."), 400
+    if expires:
+        try:
+            datetime.strptime(expires, "%Y-%m-%d")
+        except ValueError:
+            return jsonify(error="Enter a valid expiry date."), 400
+
+    limit = None
+    if raw_limit not in (None, ""):
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            return jsonify(error="Usage limit must be a positive whole number."), 400
+        if limit < 1:
+            return jsonify(error="Usage limit must be a positive whole number."), 400
+
+    with LOCK:
+        if code in db.get("coupons", {}):
+            return jsonify(error="That coupon code already exists."), 409
+        db.setdefault("coupons", {})[code] = {
+            "code": code, "type": kind, "value": value,
+            "active": bool(b.get("active", True)),
+            "expires": expires, "limit": limit, "used": 0, "created": now()
+        }
+        save()
+    return jsonify(coupon=db["coupons"][code]), 201
+
+
+@app.patch("/api/admin/coupons/<code>")
+@staff_auth("admin")
+def coupon_update(code):
+    active = body().get("active")
+    if not isinstance(active, bool):
+        return jsonify(error="Choose whether the coupon is active."), 400
+    code = clean(code, 20).upper()
+    with LOCK:
+        coupon = db.get("coupons", {}).get(code)
+        if not coupon:
+            return jsonify(error="Coupon not found."), 404
+        coupon["active"] = active
+        save()
+    return jsonify(coupon=coupon)
+
+
+@app.get("/api/truefoods/serviceability/geojson")
+def serviceability_geojson():
+    return jsonify(db.get("serviceability", {
+        "type": "FeatureCollection", "features": []
+    }))
+@app.patch("/api/admin/orders/<oid>/details")
+@staff_auth()
+def admin_order_details(oid):
+    b = body()
+    with LOCK:
+        o = next((x for x in db["orders"] if oid in (x.get("id"), x.get("clientId"))), None)
+        if not o:
+            return jsonify(error="Order not found."), 404
+        name = clean(b.get("name"), 100) if "name" in b else o.get("name", "")
+        if "name" in b and not name:
+            return jsonify(error="Enter the customer's name."), 400
+        phone = norm_ph(b.get("phone")) if "phone" in b else o.get("phone", "")
+        if "phone" in b and not phone:
+            return jsonify(error="Enter a valid 10-digit mobile number."), 400
+        loc_data = b.get("location")
+        if not isinstance(loc_data, dict):
+            loc_data = {
+                "address": b.get("addr"), "city": b.get("city"),
+                "state": b.get("state"), "pin": b.get("pincode"),
+                "lat": b.get("lat"), "lng": b.get("lng"),
+                "source": "map_pin"
+            }
+        loc, error = parse_location(loc_data)
+        if error:
+            return jsonify(error=error), 400
+        if loc["serviceability"].get("status") != "serviceable":
+            return jsonify(error="The edited delivery location is outside the serviceable area.",
+                           serviceability=loc["serviceability"]), 422
+        old = {k: o.get(k) for k in ("name", "phone", "addr", "city", "state", "pincode", "lat", "lng")}
+        updated = {
+            "name": name, "phone": phone, "addr": loc["address"],
+            "city": loc["city"], "state": loc["state"],
+            "pincode": loc["pin"], "lat": loc["lat"], "lng": loc["lng"]
+        }
+        o.update(name=name, phone=phone, addr=loc["address"], city=loc["city"],
+                 state=loc["state"], pincode=loc["pin"], lat=loc["lat"],
+                 lng=loc["lng"], geo=loc["geo"], location=loc,
+                 serviceability=loc["serviceability"])
+        o.setdefault("locationHistory", []).append({
+            "at": now(), "by": g.staff["u"], "previous": old, "updated": updated
+        })
+        o.setdefault("orderAudit", []).append({
+            "action": "Customer contact and delivery location updated",
+            "at": now(), "by": g.staff["u"], "previous": old, "updated": updated
+        })
+        save()
+    return jsonify(ok=True, order=o)
+
+
+@app.post("/api/admin/orders/<oid>/confirm")
+@staff_auth()
+def admin_order_confirm(oid):
+    with LOCK:
+        o = next((x for x in db["orders"] if oid in (x.get("id"), x.get("clientId"))), None)
+        if not o:
+            return jsonify(error="Order not found."), 404
+        if o.get("cancelled"):
+            return jsonify(error="This order has been cancelled."), 409
+        if o.get("stage", "Booked") != "Booked":
+            return jsonify(error="Only pending orders can be confirmed."), 409
+        lat, lng = o.get("lat"), o.get("lng")
+        if lat is None or lng is None:
+            return jsonify(error="Update and verify the delivery location before confirming."), 422
+        serviceability = check_service(lat, lng)
+        if serviceability.get("status") != "serviceable":
+            return jsonify(error="The delivery location is not currently serviceable.",
+                           serviceability=serviceability), 422
+        o["serviceability"] = serviceability
+        if isinstance(o.get("location"), dict):
+            o["location"]["serviceability"] = serviceability
+        o["stage"] = "Team call"
+        o["confirmedAt"] = now()
+        o["confirmedBy"] = g.staff["u"]
+        o.setdefault("orderAudit", []).append({
+            "action": "Order confirmed after team call",
+            "at": now(), "by": g.staff["u"]
+        })
+        save()
+    return jsonify(ok=True, order=o)
+
+
+@app.post("/api/admin/orders/<oid>/cancel")
+@staff_auth()
+def admin_order_cancel(oid):
+    reason = clean(body().get("reason"), 300)
+    if len(reason) < 3:
+        return jsonify(error="Please enter a cancellation reason."), 400
+    with LOCK:
+        o = next((x for x in db["orders"] if oid in (x.get("id"), x.get("clientId"))), None)
+        if not o:
+            return jsonify(error="Order not found."), 404
+        if o.get("cancelled"):
+            return jsonify(error="This order is already cancelled."), 409
+        if o.get("stage") == "Delivered":
+            return jsonify(error="A delivered order cannot be cancelled."), 409
+        o.update(cancelled=True, cancelledAt=now(), cancelledBy=g.staff["u"],
+                 cancelReason=reason)
+        o.setdefault("orderAudit", []).append({
+            "action": "Order cancelled", "reason": reason,
+            "at": now(), "by": g.staff["u"]
+        })
+        save()
+    return jsonify(ok=True, order=o)
 
 # ---------------------------------------------------------------- Promoter Club: click tracking, analytics, promoter login
 def gen_pw(): return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
