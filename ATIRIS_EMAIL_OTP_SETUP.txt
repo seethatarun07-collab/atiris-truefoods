@@ -1,0 +1,31 @@
+ATIRIS TRUE FOODS — CUSTOMER EMAIL OTP VERIFICATION
+
+FILES
+- atiris_email_otp_app.py: updated Flask backend based on the latest December 12 backend.
+- atiris_email_otp_index.html: updated website page based on the latest December 12 HTML.
+- atiris_email_otp.env.example: sample SMTP settings only; it contains no credentials.
+
+INSTALL (Windows PowerShell)
+1. Stop the running Flask server with Ctrl+C.
+2. Back up app.py, public\index.html, data\db.json, and .env.
+3. Copy atiris_email_otp_app.py into the project root and rename it app.py.
+4. Copy atiris_email_otp_index.html into public\ and rename it index.html.
+5. Keep your existing .env. Confirm the five SMTP settings are present; do not share this file.
+6. Keep your existing requirements.txt and Supabase dependencies. The OTP feature uses Python standard-library email/SMTP modules.
+7. Run: .\venv314\Scripts\python.exe -m py_compile app.py
+8. Run: .\venv314\Scripts\python.exe app.py
+
+FEATURES
+- Registration sends a six-digit email code; account is created only after successful verification.
+- OTP expires after five minutes, is single-use, and is stored as a keyed digest.
+- Resend cooldown is 60 seconds; endpoints and OTP attempts are rate-limited.
+- Login supports email or mobile number. Unverified existing accounts can request and complete verification.
+- Customer-authenticated endpoints require a verified email. Staff/admin authentication remains separate.
+- Google sign-in remains enabled; Google-verified emails are marked verified.
+- Forgot Password uses an email OTP and updates the server-side password hash.
+- Existing latest order, basket, coupon, expired-coupon cleanup, staff, and site content are retained from the December 12 files.
+
+IMPORTANT
+- Never replace your .env with the example file. Never paste your App Password into chat or commit .env to source control.
+- The code can be syntax-checked locally, but Gmail delivery must be tested from your computer using your configured account.
+- OTP pending records are written to the app snapshot; with Supabase enabled, verify the Supabase storage adapter persists these additional snapshot keys before relying on server restarts.
