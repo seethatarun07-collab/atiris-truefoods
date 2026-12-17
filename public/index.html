@@ -2059,7 +2059,7 @@ var formHtml=isReg
 '<button class="btn p" type="submit">Login</button>'+
 '<div class="note" id="se"></div>'+
 '</form>'+
-'<div class="auth-foot">New to '+esc(u.n)+' ? <button type="button" class="auth-link" id="toReg">Register Now.</button></div>';
+'<div class="auth-foot"><p class="note" style="margin:0 0 8px"><b>Already have an account?</b><br>Log in with your registered email address and password.</p><p class="note" style="margin:0">New to Atiris True Foods? Create an account by selecting <button type="button" class="auth-link" id="toReg">Register</button>.</p></div>';
 return '<div class="auth-card">'+
 '<div class="auth-hd"><b>🔒 '+esc(u.sn||u.lb)+' - User Login</b><span>'+(isReg?"Register":"Login")+'</span></div>'+
 '<div class="auth-body">'+
@@ -2079,13 +2079,13 @@ return;
 }
 m.textContent="Loading Google…";
 gLoad(function(err){if(err||!window.google){m.textContent="Could not load Google sign-in. Check your connection and try again.";return}
-google.accounts.id.initialize({client_id:CFG.googleClientId,ux_mode:"popup",callback:function(r){m.textContent="Signing you in…";b.style.pointerEvents="none";b.style.opacity=.5;
-fetch(CFG.authApi+"/google",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:r.credential,business:u.id})})
-.then(function(x){return x.json().catch(function(){return{}}).then(function(j){if(!x.ok)throw new Error(j.error||"Sign-in failed. Please try again.");return j})})
-.then(function(j){var p=j.user,tf=u.id==="truefoods",ex=users()[p.email]||{},rec={name:p.name,picture:p.picture,google:true,phone:p.phone||ex.phone||"",pw:ex.pw||""};putU(p.email,rec);ss(MK(),p.email);
-if(j.isNew){var l=getLog(u.id);l.unshift({t:new Date().toLocaleString(),type:"Account created (Google)",name:p.name,email:p.email,phone:rec.phone,msg:tf?"True Foods account created":"Account created"});ss("apex-log-"+u.id,JSON.stringify(l))}
-GOK=(j.isNew?"Welcome, "+esc(p.name)+"! Your account has been created.":"Welcome back, "+esc(p.name)+".");rr()})
-.catch(function(e){m.textContent=e.message||"Sign-in failed.";b.style.pointerEvents="";b.style.opacity=1})}});
+google.accounts.id.initialize({client_id:CFG.googleClientId,ux_mode:"popup",callback:function(r){var authMode=AUTH_MODE==="register"?"register":"login";m.textContent="Checking your account and sending email verification…";b.style.pointerEvents="none";b.style.opacity=.5;
+fetch(CFG.authApi+"/google",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:r.credential,business:u.id,mode:authMode})})
+.then(function(x){return x.json().catch(function(){return{}}).then(function(j){if(!x.ok){var er=new Error(j.error||"Google sign-in failed. Please try again.");er.code=j.code;er.status=x.status;throw er;}return j})})
+.then(function(j){if(j.verification_required){showEmailVerification(u,j.email,rr,j.message||"A 6-digit verification code has been sent to your email.");return;}})
+.catch(function(e){if(e.code==="account_exists"&&authMode==="register"){AUTH_MODE="login";GOK="Account already exists! Please log in instead.";rr();return;}
+if(e.code==="account_not_registered"&&authMode==="login"){m.textContent="Account not registered! Please create an account first.";var link=document.createElement("button");link.type="button";link.className="auth-link";link.textContent="Create an account";link.onclick=function(){AUTH_MODE="register";rr()};m.appendChild(document.createTextNode(" "));m.appendChild(link);b.style.pointerEvents="";b.style.opacity=1;return;}
+m.textContent=e.message||"Google sign-in failed.";b.style.pointerEvents="";b.style.opacity=1})}});
 m.textContent="";google.accounts.id.renderButton(b,{type:"standard",theme:"outline",size:"large",text:"continue_with",shape:"pill",logo_alignment:"left",width:Math.min(410,b.clientWidth||360)})})}
 function showEmailVerification(u,email,rr,message){
 var host=document.querySelector(".auth-body");if(!host)return;
@@ -2176,9 +2176,16 @@ var rf=document.getElementById("rf");
  var payload={business:u.id,name:String(f.get("name")).trim(),email:em,phone:String(f.get("phone")).trim(),password:String(f.get("pw")||"")};
  var btn=rf.querySelector('button[type="submit"]'),msg=document.getElementById("re");btn.disabled=true;msg.textContent="Creating your account and sending a verification code...";
  fetch(CFG.authApi+"/register",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
- .then(function(x){return x.json().then(function(d){if(!x.ok)throw new Error(d.error||"Registration failed.");return d})})
+ .then(function(x){return x.json().then(function(d){if(!x.ok){var er=new Error(d.error||"Registration failed.");er.code=d.code;er.status=x.status;throw er;}return d})})
  .then(function(d){showEmailVerification(u,em,rr,d.message||"A 6-digit code has been sent. It expires in 5 minutes.");})
- .catch(function(err){msg.textContent=err.message||"Unable to register. Please try again.";btn.disabled=false});
+ .catch(function(err){
+ if(err.code==="account_exists"){
+ msg.className="ok-box";
+ msg.innerHTML='<b>Account already exists!</b><br>An account with these details is already registered with Atiris True Foods.<br>Please log in to your existing account to continue.<br><button type="button" class="btn p" id="registerGoLogin" style="margin-top:10px">Go to Login</button>';
+ var go=document.getElementById("registerGoLogin");if(go)go.onclick=function(){AUTH_MODE="login";unit(u,"account")};
+ }else{msg.textContent=err.message||"Unable to register. Please try again.";}
+ btn.disabled=false;
+ });
  };
  }
 var sf=document.getElementById("sf");
@@ -2291,6 +2298,22 @@ if(!window.L){
   maxZoom:19,attribution:"&copy; OpenStreetMap contributors",referrerPolicy:"strict-origin-when-cross-origin"
  }).addTo(map);
  var marker=null;
+ var lastAutoAddress="";
+ function englishAddressValue(value){
+  var text=String(value||"").trim();
+  if(!text)return "";
+  // Suppress non-Latin fragments if the geocoder does not honour English preference.
+  if(/[^\u0000-\u024F\u1E00-\u1EFF]/.test(text))return "";
+  return text;
+ }
+ function uniqueAddressParts(parts){
+  var seen={},out=[];
+  parts.forEach(function(value){
+   var part=englishAddressValue(value),key=part.toLocaleLowerCase();
+   if(part&&!seen[key]){seen[key]=true;out.push(part);}
+  });
+  return out.join(", ");
+ }
  function checkMapPoint(lat,lng){
   var checkId=++locationCheckId;
   verifiedCoords=null;
@@ -2319,18 +2342,29 @@ if(!window.L){
    subBtn.disabled=true;
    locMsg.textContent="Could not verify this location. Please try again.";
   });
-  fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat="+lat+"&lon="+lng)
-   .then(function(r){return r.json();}).then(function(data){
-    if(checkId!==locationCheckId)return;
-    var a=data.address||{};
-    var pin=String(a.postcode||"").replace(/\D/g,"").slice(0,6);
-    var city=a.city||a.town||a.village||a.suburb||a.state_district||"";
-    var state=a.state||"";
-    if(pin)f.pincode.value=pin;
-    if(city)f.city.value=city;
-    if(state)f.state.value=state;
-    if(data.display_name&&!f.addr.value)f.addr.value=data.display_name;
-   }).catch(function(){});
+  fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat="+lat+"&lon="+lng+"&accept-language=en",{
+   headers:{"Accept-Language":"en"}
+  }).then(function(r){
+   if(!r.ok)throw new Error("Address lookup failed");
+   return r.json();
+  }).then(function(data){
+   if(checkId!==locationCheckId)return;
+   var a=data.address||{};
+   var pin=String(a.postcode||"").replace(/\D/g,"").slice(0,6);
+   var city=englishAddressValue(a.city||a.town||a.village||a.municipality||a.city_district||a.county||a.state_district||"");
+   var state=englishAddressValue(a.state||"");
+   var street=uniqueAddressParts([
+    a.house_number,a.road,a.neighbourhood,a.suburb,a.quarter,a.residential,a.hamlet,a.village
+   ]);
+   // Keep locality details separate from city, state and PIN to prevent duplication.
+   if(street&&(!f.addr.value.trim()||f.addr.value.trim()===lastAutoAddress)){
+    f.addr.value=street;
+    lastAutoAddress=street;
+   }
+   if(city)f.city.value=city;
+   if(state)f.state.value=state;
+   if(pin)f.pincode.value=pin;
+  }).catch(function(){});
  }
  function setMapPoint(lat,lng){
   if(marker){marker.setLatLng([lat,lng]);}
@@ -2367,7 +2401,8 @@ srvBox.innerHTML='<div class="err-box">Please verify a serviceable location usin
 return;
 }
 var oid="TF"+String(Date.now()).slice(-6),p=bkP(),a=AF();
-var fullAddr=d.get("addr")+", "+d.get("city")+", "+d.get("state")+" - "+pin;
+var addressParts=[d.get("addr"),d.get("city"),d.get("state"),pin].map(function(v){return String(v||"").trim();}).filter(function(v,i,arr){return v&&arr.findIndex(function(x){return x.toLocaleLowerCase()===v.toLocaleLowerCase();})===i;});
+var fullAddr=addressParts.join(", ");
 var r={
 t:new Date().toLocaleString(),
 type:"Basket booking",
@@ -2392,7 +2427,7 @@ add:BK.add.length?BK.add.map(function(x){return PM[x.id].n+" "+PM[x.id].v[x.v][0
 pay:d.get("pay"),
 stage:"Booked",
 basket:bkTxt(),
-msg:"#"+oid+" · "+bkTxt()+" · "+fullAddr+" · "+d.get("pay")
+msg:"#"+oid+" · "+bkTxt()+" · "+fullAddr
 };
 subBtn.disabled=true;
 fetch(CFG.apiBase+"/orders",{

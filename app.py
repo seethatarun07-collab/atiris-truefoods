@@ -15,8 +15,8 @@ import indiapins
 import bcrypt
 import jwt
 from flask import Flask, g, jsonify, request
-from dotenv import load_dotenv
-load_dotenv()
+
+
 def load_dotenv():
     """Load basic KEY=value entries from the project's .env without dependencies."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -190,6 +190,32 @@ if USE_SUPABASE:
               f"({type(_consultation_load_error).__name__})")
 
 
+_supabase_previous_snapshot = (
+    copy.deepcopy(db) if USE_SUPABASE else None
+)
+
+
+def save():
+    global _supabase_previous_snapshot
+
+    with LOCK:
+        # Preserve the existing local JSON backup behavior.
+        tmp = DB_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(db, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, DB_FILE)
+
+        # Sync only when explicitly enabled for this test app.
+        if USE_SUPABASE:
+            from supabase_storage import sync_snapshot
+
+            previous = _supabase_previous_snapshot or {}
+            sync_snapshot(db, previous)
+
+            # Advance the baseline only after a successful sync.
+            _supabase_previous_snapshot = copy.deepcopy(db)
+
+
 def persist_consultation_record(record):
     """Persist one consultation independently of the general enquiries table."""
     if USE_SUPABASE:
@@ -267,31 +293,6 @@ if USE_SUPABASE:
                     db[_key] = _saved_state
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         pass
-
-_supabase_previous_snapshot = (
-    copy.deepcopy(db) if USE_SUPABASE else None
-)
-
-
-def save():
-    global _supabase_previous_snapshot
-
-    with LOCK:
-        # Preserve the existing local JSON backup behavior.
-        tmp = DB_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(db, f, indent=1, ensure_ascii=False)
-        os.replace(tmp, DB_FILE)
-
-        # Sync only when explicitly enabled for this test app.
-        if USE_SUPABASE:
-            from supabase_storage import sync_snapshot
-
-            previous = _supabase_previous_snapshot or {}
-            sync_snapshot(db, previous)
-
-            # Advance the baseline only after a successful sync.
-            _supabase_previous_snapshot = copy.deepcopy(db)
 
 
 # Coupon expiry dates are interpreted using India local time (IST, UTC+05:30).
@@ -709,8 +710,16 @@ def register():
     if len(pw) < 6: return jsonify(error="Password must be at least 6 characters."), 400
     if not phone: return jsonify(error="A valid 10-digit mobile number is required to create an account."), 400
     with LOCK:
-        if email in db["users"] and db["users"][email].get("email_verified"):
-            return jsonify(error="An account with this email already exists. Please sign in."), 409
+        if email in db["users"]:
+            return jsonify(error="Account already exists! An account with these details is already registered with Atiris True Foods. Please log in to your existing account to continue.", code="account_exists"), 409
+        phone_owner = next((e for e, u in db["users"].items() if norm_ph(u.get("phone", "")) == phone), "")
+        if phone_owner:
+            return jsonify(error="Account already exists! An account with these details is already registered with Atiris True Foods. Please log in to your existing account to continue.", code="account_exists"), 409
+        pending_phone_owner = next((e for e, p in db["pending_registrations"].items()
+                                    if e != email and p.get("phone") and norm_ph(p.get("phone")) == phone
+                                    and p.get("expires", 0) > time.time()), "")
+        if pending_phone_owner:
+            return jsonify(error="This mobile number is already being used for a registration. Please log in if you already have an account, or use another number.", code="phone_pending"), 409
         old = db["pending_registrations"].get(email)
         if old and time.time() - old.get("sent", 0) < 60:
             return jsonify(error="Please wait 60 seconds before requesting another code."), 429
@@ -764,15 +773,24 @@ def verify_email():
         if not valid_otp(pending, email, "verify", otp):
             save(); return jsonify(error="The code is invalid or expired. Please request a new code."), 400
         mode = pending.get("mode", "new")
-        if mode == "existing":
+        if mode in ("existing", "google_login"):
             user = db["users"].get(email)
             if not user: return jsonify(error="This account could not be verified. Please register again."), 404
             user["email_verified"] = True
+            if mode == "google_login":
+                user["google"] = True
+                if pending.get("picture"):
+                    user["picture"] = pending["picture"]
         else:
-            if email in db["users"] and db["users"][email].get("email_verified"):
-                return jsonify(error="An account with this email already exists. Please sign in."), 409
-            user = new_user(pending["name"], pending["phone"], hash=pending["hash"],
-                            business=pending.get("business", ""), email_verified=True)
+            if email in db["users"]:
+                return jsonify(error="Account already exists! Please log in to your existing account.", code="account_exists"), 409
+            pending_phone = norm_ph(pending.get("phone", ""))
+            if pending_phone and any(norm_ph(u.get("phone", "")) == pending_phone for u in db["users"].values()):
+                return jsonify(error="This mobile number is already registered. Please log in to your existing account.", code="account_exists"), 409
+            user = new_user(pending.get("name") or email, pending.get("phone", ""),
+                            hash=pending.get("hash") or "", business=pending.get("business", ""),
+                            email_verified=True, google=bool(pending.get("google")),
+                            picture=pending.get("picture", ""))
             db["users"][email] = user
         db["pending_registrations"].pop(email, None); save()
     return set_sess(jsonify(ok=True, user=pub(email, user), verified=True), "tf_sess", {"email": email})
@@ -835,25 +853,59 @@ def reset_password():
 @limit(20, 3600)
 def google_login():
     if not GOOGLE_ID: return jsonify(error="Google sign-in is not configured."), 501
+    b = body()
+    mode = clean(b.get("mode"), 16).lower()
+    if mode not in ("register", "login"):
+        mode = "login"
     try:
         id_token = importlib.import_module("google.oauth2.id_token")
         greq = importlib.import_module("google.auth.transport.requests")
-        p = id_token.verify_oauth2_token(str(body().get("credential") or ""), greq.Request(), GOOGLE_ID)
+        p = id_token.verify_oauth2_token(str(b.get("credential") or ""), greq.Request(), GOOGLE_ID)
         if not p.get("email") or not p.get("email_verified"):
             return jsonify(error="Google email is not verified."), 401
-    except Exception as exc:
-        app.logger.error("Google sign-in verification failed: %s", type(exc).__name__)
+    except Exception as e:
+        app.logger.exception("Google token verification failed: %s", type(e).__name__)
         return jsonify(error="Google sign-in failed. Please try again."), 401
-    email, is_new = p["email"].lower(), False
+
+    email = str(p["email"]).strip().lower()
+    name = clean(p.get("name") or email, 80)
+    picture = clean(p.get("picture") or "", 500)
     with LOCK:
-        if email not in db["users"]:
-            db["users"][email] = new_user(p.get("name") or email, "", picture=p.get("picture", ""), google=True, email_verified=True); is_new = True
+        user = db["users"].get(email)
+        if mode == "register" and user and user.get("email_verified"):
+            return jsonify(error="Account already exists! Please log in instead.", code="account_exists"), 409
+        if mode == "login" and not user:
+            return jsonify(error="Account not registered! Please create an account first.", code="account_not_registered"), 404
+
+        pending = db["pending_registrations"].get(email, {})
+        if time.time() - pending.get("sent", 0) < 60:
+            return jsonify(error="A verification code was sent recently. Please check your email or wait before requesting another."), 429
+
+        otp = save_otp(db["pending_registrations"], email, "verify")
+        record = db["pending_registrations"][email]
+        if mode == "register":
+            record.update({"name": name, "phone": "", "hash": "", "business": clean(b.get("business"), 30),
+                           "mode": "google_new", "google": True, "picture": picture})
         else:
-            db["users"][email]["email_verified"] = True
-            db["users"][email]["google"] = True
+            record.update({"mode": "google_login", "google": True, "picture": picture})
         save()
-    u = db["users"][email]
-    return set_sess(jsonify(isNew=is_new, user=pub(email, u)), "tf_sess", {"email": email})
+
+    try:
+        if not deliver_otp(email, otp, "verify"):
+            with LOCK:
+                db["pending_registrations"].pop(email, None)
+                save()
+            return jsonify(error="Email delivery is not configured. Please contact the website administrator."), 503
+    except Exception as exc:
+        app.logger.exception("Google email OTP delivery failed: %s", type(exc).__name__)
+        with LOCK:
+            db["pending_registrations"].pop(email, None)
+            save()
+        return jsonify(error="We could not send the verification email. Please try again later."), 503
+
+    message = "A 6-digit verification code has been sent to your Google email address."
+    return jsonify(ok=True, verification_required=True, email=email, name=name,
+                   message=message, flow=mode), 200
 
 
 @app.post("/api/auth/logout")
