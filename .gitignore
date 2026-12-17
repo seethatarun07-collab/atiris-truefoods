@@ -1,12 +1,17 @@
 .env
 .env.*
 !.env.example
-
-.venv/
+venv/
+venv314/
 __pycache__/
 *.py[cod]
-node_modules/
+db.json
+check_temp.js
+map_check.js
 
-data/
-*.bak
-*.tmp
+.venv_local/
+
+.venv_local/
+
+data/db.json
+data/check_index_*.js
