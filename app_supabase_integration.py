@@ -610,18 +610,33 @@ def price(b, user):
         if (db["catalog"].get("products", {}).get(pid) or {}).get("available") is False:
             return None, f"{p['n']} is currently unavailable."
         sub += p["v"][vi][1] * q; adds.append(f"{p['n']} {p['v'][vi][0]} ×{q}")
-    pct, code = 0, ""
+    pct, code = 0.0, ""
     if b.get("aff"):
-        code = str(b["aff"]).upper(); aff = db["affiliates"].get(code)
-        if not aff: return None, "That affiliate link is not valid."
-        pct = aff["percent"]
-    after, coupon = sub * (1 - pct / 100), 0.0
+        code = str(b["aff"]).upper()
+        aff = db["affiliates"].get(code)
+        if not aff:
+            return None, "That affiliate link is not valid."
+        try:
+            pct = max(0.0, min(18.0, float(aff.get("percent", 0) or 0)))
+        except (TypeError, ValueError):
+            return None, "The affiliate discount is invalid."
+
+    affiliate_discount = sub * pct / 100
+    after = sub - affiliate_discount
+    coupon = 0.0
+
     if b.get("coupon"):
-        if not user: return None, "Sign in to use your welcome coupon."
-        if user["coupon"]["used"]: return None, "Your welcome coupon was already used."
-        coupon = min(500, after)
+        if not user:
+            return None, "Sign in to use your welcome coupon."
+        if user["coupon"]["used"]:
+            return None, "Your welcome coupon was already used."
+
+        remaining_allowance = max(0.0, sub * 0.18 - affiliate_discount)
+        coupon = min(500.0, after, remaining_allowance)
+
+    total = max(0.0, after - coupon)
     return {"lines": lines, "adds": adds, "subtotal": rnd(sub), "discountPct": pct, "coupon": rnd(coupon),
-            "total": rnd(after - coupon), "aff": code}, ""
+            "total": rnd(total), "aff": code}, ""
 
 
 @app.post("/api/truefoods/quote")
@@ -825,10 +840,24 @@ def staff_list(): return jsonify([{"username": u, "role": s["role"]} for u, s in
 @app.post("/api/admin/staff")
 @staff_auth("admin")
 def staff_create():
-    b = body(); u = clean(b.get("username"), 40); pw = str(b.get("password") or ""); role = "staff" if b.get("role") == "staff" else "admin"
+    b = body()
+    u = clean(b.get("username"), 40)
+    pw = str(b.get("password") or "")
+    role = "staff" if b.get("role") == "staff" else "admin"
+
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,40}", u) or len(pw) < 6:
         return jsonify(error="Username (3+ chars) and password (6+) required."), 400
-    with LOCK: db["staff"][u] = {"hash": hash_pw(pw), "role": role}; save()
+
+    if u.lower() == "truefoods_admin":
+        return jsonify(error="This username is reserved."), 409
+
+    with LOCK:
+        if any(existing.lower() == u.lower() for existing in db["staff"]):
+            return jsonify(error="That username already exists."), 409
+
+        db["staff"][u] = {"hash": hash_pw(pw), "role": role}
+        save()
+
     return jsonify(username=u, role=role), 201
 
 
