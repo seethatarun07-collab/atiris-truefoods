@@ -841,7 +841,8 @@ def google_login():
         p = id_token.verify_oauth2_token(str(body().get("credential") or ""), greq.Request(), GOOGLE_ID)
         if not p.get("email") or not p.get("email_verified"):
             return jsonify(error="Google email is not verified."), 401
-    except Exception:
+    except Exception as exc:
+        app.logger.error("Google sign-in verification failed: %s", type(exc).__name__)
         return jsonify(error="Google sign-in failed. Please try again."), 401
     email, is_new = p["email"].lower(), False
     with LOCK:
