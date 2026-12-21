@@ -199,21 +199,23 @@ def save():
     global _supabase_previous_snapshot
 
     with LOCK:
-        # Preserve the existing local JSON backup behavior.
-        tmp = DB_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(db, f, indent=1, ensure_ascii=False)
-        os.replace(tmp, DB_FILE)
-
-        # Sync only when explicitly enabled for this test app.
         if USE_SUPABASE:
+            # Supabase is the source of truth in deployed mode. Do not make a
+            # successful database operation depend on Vercel's ephemeral or
+            # read-only local filesystem.
             from supabase_storage import sync_snapshot
 
             previous = _supabase_previous_snapshot or {}
             sync_snapshot(db, previous)
-
-            # Advance the baseline only after a successful sync.
+            # Advance the baseline only after Supabase confirms the sync.
             _supabase_previous_snapshot = copy.deepcopy(db)
+            return
+
+        # Local development keeps the original JSON-file persistence.
+        tmp = DB_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(db, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, DB_FILE)
 
 
 def persist_consultation_record(record):
@@ -230,12 +232,8 @@ def persist_consultation_record(record):
         _supabase_client.table("consultations").upsert(
             {"id": record["id"], "data": record}, on_conflict="id"
         ).execute()
-        # Keep the normal local JSON backup without asking the snapshot adapter to
-        # treat consultations as part of its existing legacy table mapping.
-        tmp = DB_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as _backup:
-            json.dump(db, _backup, indent=1, ensure_ascii=False)
-        os.replace(tmp, DB_FILE)
+        # Supabase is authoritative in deployed mode. A local backup is optional
+        # and must never turn a confirmed Supabase insert into a reported failure.
     else:
         save()
 
@@ -266,34 +264,12 @@ if CONSULTATIONS_TABLE_READY:
             moved_ids = {r.get("id") for r in _moved}
             db["consultations"] = _moved + [r for r in db["consultations"] if r.get("id") not in moved_ids]
             db["enquiries"] = [r for r in db["enquiries"] if r not in _legacy_consults]
-            if USE_SUPABASE:
-                tmp = DB_FILE + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as _backup:
-                    json.dump(db, _backup, indent=1, ensure_ascii=False)
-                os.replace(tmp, DB_FILE)
-            else:
+            if not USE_SUPABASE:
                 save()
         except Exception as _migration_error:
             print("Customer Connect: legacy consultation migration was not completed; source records were retained. "
                   f"({type(_migration_error).__name__})")
             db["enquiries"].extend(_legacy_consults)
-
-# OTP records are short-lived operational state. In Supabase mode, retain them
-# in the existing local JSON backup so an app restart does not discard an
-# in-progress verification or password reset. Customer/business records remain
-# loaded from Supabase as before.
-if USE_SUPABASE:
-    try:
-        with open(DB_FILE, encoding="utf-8") as _otp_state_file:
-            _otp_state = json.load(_otp_state_file)
-        if isinstance(_otp_state, dict):
-            for _key in ("pending_registrations", "password_resets"):
-                _saved_state = _otp_state.get(_key)
-                if isinstance(_saved_state, dict):
-                    db[_key] = _saved_state
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        pass
-
 
 # Coupon expiry dates are interpreted using India local time (IST, UTC+05:30).
 INDIA_TZ = timezone(timedelta(hours=5, minutes=30))
@@ -359,6 +335,17 @@ def norm_ph(s):
     if len(d) == 12 and d.startswith("91"): d = d[2:]
     elif len(d) == 11 and d[0] == "0": d = d[1:]
     return d if re.fullmatch(r"[6-9]\d{9}", d) else ""
+
+
+def user_phone(user):
+    """Return the account's valid mobile number, including legacy field names."""
+    if not isinstance(user, dict):
+        return ""
+    for key in ("phone", "mobile", "mobileNumber"):
+        number = norm_ph(user.get(key, ""))
+        if number:
+            return number
+    return ""
 
 
 STATES = ["Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
@@ -494,7 +481,7 @@ def read_tok(name):
 
 
 def pub(email, u):
-    return {"email": email, "name": u["name"], "phone": u.get("phone", ""), "picture": u.get("picture", ""),
+    return {"email": email, "name": u["name"], "phone": user_phone(u), "picture": u.get("picture", ""),
             "addr": u.get("addr")}
 
 
@@ -918,6 +905,35 @@ def logout():
 def me(): return jsonify(user=pub(g.email, g.user))
 
 
+@app.put("/api/me/profile")
+@limit(10, 3600)
+@user_auth
+def put_profile():
+    """Update the signed-in customer's name and mobile number in the existing account."""
+    data = body()
+    name = clean(data.get("name"), 100)
+    phone = norm_ph(data.get("phone"))
+    if len(name) < 2:
+        return jsonify(error="Enter your full name (at least 2 characters)."), 400
+    if not phone:
+        return jsonify(error="Enter a valid 10-digit Indian mobile number."), 400
+
+    with LOCK:
+        phone_owner = next(
+            (email for email, user in db["users"].items()
+             if email != g.email and user_phone(user) == phone),
+            ""
+        )
+        if phone_owner:
+            return jsonify(error="This mobile number is already linked to another account. Please use another number."), 409
+
+        g.user["name"] = name
+        g.user["phone"] = phone
+        save()
+
+    return jsonify(ok=True, user=pub(g.email, g.user))
+
+
 @app.put("/api/me/address")
 @user_auth
 def put_address():
@@ -1120,7 +1136,19 @@ def quote():
 @limit(20, 3600)
 @opt_user
 def book():
-    b = body(); name = clean(b.get("name"), 100); phone = norm_ph(b.get("phone")); email = clean(b.get("email"), 120).lower()
+    b = body()
+    if g.user:
+        # Authenticated bookings must use the mobile number saved on the account.
+        name = clean(g.user.get("name"), 100)
+        phone = user_phone(g.user)
+        email = clean(g.email, 120).lower()
+        if not phone:
+            return jsonify(error="Please complete your account profile with a valid mobile number before booking.",
+                           code="profile_incomplete"), 400
+    else:
+        name = clean(b.get("name"), 100)
+        phone = norm_ph(b.get("phone"))
+        email = clean(b.get("email"), 120).lower()
     if not name: return jsonify(error="Enter your name."), 400
     if not phone: return jsonify(error="Enter a valid 10-digit mobile number."), 400
     if email and not ok_email(email): return jsonify(error="Enter a valid email or leave it blank."), 400
@@ -1270,6 +1298,18 @@ def booking_status(bid):
     return jsonify(x)
 
 
+@app.delete("/api/admin/bookings/<bid>")
+@staff_auth("admin")
+def booking_delete(bid):
+    with LOCK:
+        before = len(db.get("bookings", []))
+        db["bookings"] = [r for r in db.get("bookings", []) if str(r.get("id", "")) != str(bid)]
+        if len(db["bookings"]) == before:
+            return jsonify(error="Booking not found."), 404
+        save()
+    return jsonify(ok=True, deleted=bid)
+
+
 @app.get("/api/admin/enquiries")
 @staff_auth()
 def enquiries(): return jsonify(customer_enquiry_rows())
@@ -1290,6 +1330,18 @@ def enquiry_update(eid):
         row["updated"] = now()
         save()
     return jsonify(row)
+
+
+@app.delete("/api/admin/enquiries/<eid>")
+@staff_auth("admin")
+def enquiry_delete(eid):
+    with LOCK:
+        before = len(db.get("enquiries", []))
+        db["enquiries"] = [r for r in db.get("enquiries", []) if str(r.get("id", "")) != str(eid)]
+        if len(db["enquiries"]) == before:
+            return jsonify(error="Enquiry not found."), 404
+        save()
+    return jsonify(ok=True, deleted=eid)
 
 
 @app.get("/api/admin/consultations")
@@ -1331,11 +1383,116 @@ def consultation_update(cid):
     return jsonify(row)
 
 
+@app.delete("/api/admin/consultations/<cid>")
+@staff_auth("admin")
+def consultation_delete(cid):
+    with LOCK:
+        row = next((r for r in db.get("consultations", []) if str(r.get("id")) == str(cid)), None)
+        if not row:
+            return jsonify(error="Consultation request not found."), 404
+        if USE_SUPABASE:
+            if not CONSULTATIONS_TABLE_READY:
+                return jsonify(error="The Supabase consultations table is not configured."), 503
+            try:
+                from supabase_storage import client as _supabase_client
+                _supabase_client.table("consultations").delete().eq("id", str(cid)).execute()
+            except Exception as exc:
+                print(f"Consultation deletion failed: {type(exc).__name__}")
+                return jsonify(error="Could not permanently delete consultation request."), 503
+        db["consultations"] = [r for r in db.get("consultations", []) if str(r.get("id", "")) != str(cid)]
+        if not USE_SUPABASE:
+            try:
+                save()
+            except Exception as exc:
+                print(f"Consultation local deletion failed: {type(exc).__name__}")
+                return jsonify(error="Could not save consultation deletion."), 503
+    return jsonify(ok=True, deleted=cid)
+
+
+@app.delete("/api/admin/contacts")
+@staff_auth("admin")
+def contact_group_delete():
+    """Delete one contact's related business records, using email as the primary key.
+
+    Phone is used only when no email was supplied, or to match legacy rows that
+    have no email. This avoids deleting another person's records when a phone
+    number is shared by multiple email accounts.
+    """
+    payload = body()
+    email = str(payload.get("email") or "").strip().lower()
+    phone = "".join(ch for ch in str(payload.get("phone") or "") if ch.isdigit())
+    if not email and not phone:
+        return jsonify(error="A contact email or phone number is required."), 400
+
+    def matches(row):
+        if not isinstance(row, dict):
+            return False
+        row_email = str(row.get("email") or "").strip().lower()
+        row_phone = "".join(ch for ch in str(row.get("phone") or "") if ch.isdigit())
+        if email:
+            return row_email == email or (not row_email and bool(phone) and row_phone == phone)
+        return bool(phone) and row_phone == phone
+
+    with LOCK:
+        collections = ("orders", "bookings", "enquiries", "consultations")
+        matches_by_collection = {
+            name: [row for row in db.get(name, []) if matches(row)]
+            for name in collections
+        }
+
+        # Consultations are stored in their own Supabase table in deployed mode.
+        if USE_SUPABASE and matches_by_collection["consultations"]:
+            if not CONSULTATIONS_TABLE_READY:
+                return jsonify(error="The Supabase consultations table is not configured."), 503
+            try:
+                from supabase_storage import client as _supabase_client
+                for row in matches_by_collection["consultations"]:
+                    _supabase_client.table("consultations").delete().eq("id", str(row.get("id", ""))).execute()
+            except Exception as exc:
+                print(f"Contact consultation deletion failed: {type(exc).__name__}")
+                return jsonify(error="Could not delete all consultation records for this contact."), 503
+
+        deleted = {name: len(rows) for name, rows in matches_by_collection.items()}
+        for name in collections:
+            db[name] = [row for row in db.get(name, []) if not matches(row)]
+
+        if email and email in db.get("users", {}):
+            del db["users"][email]
+            deleted["accounts"] = 1
+        else:
+            deleted["accounts"] = 0
+
+        try:
+            if not USE_SUPABASE:
+                save()
+            else:
+                # save() persists the non-consultation collections to Supabase.
+                save()
+        except Exception as exc:
+            print(f"Contact group deletion failed: {type(exc).__name__}")
+            return jsonify(error="The contact records could not be saved as deleted. Please refresh and check before retrying."), 503
+
+    return jsonify(ok=True, deleted=deleted, email=email, phone=phone)
+
+
 @app.get("/api/admin/customers")
 @staff_auth()
 def customers():
     return jsonify([{"email": e, "name": u["name"], "phone": u.get("phone", ""), "created": u.get("created"),
                      "google": bool(u.get("google"))} for e, u in db["users"].items()])
+
+
+@app.delete("/api/admin/customers/<path:email>")
+@staff_auth("admin")
+def customer_delete(email):
+    email = str(email or "").strip().lower()
+    with LOCK:
+        if email not in db.get("users", {}):
+            return jsonify(error="Customer account not found."), 404
+        del db["users"][email]
+        # Orders are intentionally retained as independent business records.
+        save()
+    return jsonify(ok=True, deleted=email, orders_preserved=True)
 
 
 @app.get("/api/admin/coupons")
@@ -1408,6 +1565,18 @@ def coupon_update(code):
         coupon["active"] = active
         save()
     return jsonify(coupon=coupon)
+
+
+@app.delete("/api/admin/coupons/<code>")
+@staff_auth("admin")
+def coupon_delete(code):
+    code = clean(code, 20).upper()
+    with LOCK:
+        if code not in db.get("coupons", {}):
+            return jsonify(error="Coupon not found."), 404
+        del db["coupons"][code]
+        save()
+    return jsonify(ok=True, deleted=code)
 
 
 @app.get("/api/admin/affiliates")
@@ -1541,10 +1710,11 @@ def order_create():
     b = body(); oid = clean(b.get("id"), 20); pin = clean(b.get("pincode"), 6)
     # Customer identity always comes from the authenticated account.
     name = clean(g.user.get("name"), 100)
-    phone = norm_ph(g.user.get("phone"))
+    phone = user_phone(g.user)
     email = clean(g.email, 120).lower()
     if not name or not phone:
-        return jsonify(error="Your account must have a name and valid 10-digit mobile number before booking."), 400
+        return jsonify(error="Please complete your account profile with a valid mobile number before booking.",
+                       code="profile_incomplete"), 400
     if not re.fullmatch(r"TF\d{4,10}", oid): return jsonify(error="Invalid order id."), 400
     if not re.fullmatch(r"[1-9]\d{5}", pin):
         return jsonify(error="A valid 6-digit PIN code is required."), 422
@@ -1760,6 +1930,23 @@ def admin_order_cancel(oid):
 @app.get("/api/admin/orders")
 @staff_auth()
 def admin_orders(): return jsonify(db["orders"])
+
+
+@app.delete("/api/admin/orders/<oid>")
+@staff_auth("admin")
+def admin_order_delete(oid):
+    oid = str(oid or "")
+    with LOCK:
+        before = len(db.get("orders", []))
+        db["orders"] = [r for r in db.get("orders", []) if str(r.get("id") or r.get("clientId") or "") != oid]
+        if len(db["orders"]) == before:
+            return jsonify(error="Order not found."), 404
+        try:
+            save()
+        except Exception as exc:
+            print(f"Order deletion failed: {type(exc).__name__}")
+            return jsonify(error="Could not permanently delete order."), 503
+    return jsonify(ok=True, deleted=oid)
 
 
 # ---------------------------------------------------------------- Promoter Club: click tracking, analytics, promoter login

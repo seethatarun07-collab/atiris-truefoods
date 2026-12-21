@@ -142,6 +142,11 @@ def load_snapshot():
     if isinstance(settings.get("truefoods_coupons"), dict):
         db["coupons"] = settings["truefoods_coupons"]
 
+    # OTP and password-reset state must survive Vercel instance changes.
+    for key in ("pending_registrations", "password_resets"):
+        if isinstance(settings.get(key), dict):
+            db[key] = settings[key]
+
     return db
 
 
@@ -398,12 +403,16 @@ def sync_snapshot(db, previous):
         "serviceability": previous.get("serviceability"),
         "catalog": previous.get("catalog"),
         "truefoods_coupons": previous.get("coupons", {}),
+        "pending_registrations": previous.get("pending_registrations", {}),
+        "password_resets": previous.get("password_resets", {}),
     }
     new_settings = {
         "seq": db.get("seq"),
         "serviceability": db.get("serviceability"),
         "catalog": db.get("catalog"),
         "truefoods_coupons": db.get("coupons", {}),
+        "pending_registrations": db.get("pending_registrations", {}),
+        "password_resets": db.get("password_resets", {}),
     }
 
     for key, value in new_settings.items():
