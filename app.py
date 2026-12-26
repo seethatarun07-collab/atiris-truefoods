@@ -3,6 +3,7 @@
 Serves public/index.html and the /api used by it: customer accounts, orders, pincode
 serviceability, staff login, and the Promoter Club (affiliate links, promoter logins, analytics).
 """
+import gzip
 import copy
 import math
 import base64, hashlib, hmac, json, math, os, re, secrets, sys, threading, time
@@ -592,6 +593,23 @@ def headers(r):
 
 
 
+@app.after_request
+def speed_up(r):
+    """Cache the hashed images for a year and gzip text responses."""
+    if request.path.startswith("/assets/tf-") and r.status_code == 200:
+        r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    if (request.method == "GET" and r.status_code == 200
+            and (request.path in ("/", "/index.html", "/config.js"))
+            and "gzip" in request.headers.get("Accept-Encoding", "")
+            and "Content-Encoding" not in r.headers):
+        r.direct_passthrough = False
+        r.set_data(gzip.compress(r.get_data(), 6))
+        r.headers["Content-Encoding"] = "gzip"
+        r.headers.add("Vary", "Accept-Encoding")
+        r.headers.pop("ETag", None)
+    return r
+
+
 @app.get("/config.js")
 def config_js():
     return app.response_class(f"window.ATIRIS_GOOGLE_CLIENT_ID={json.dumps(GOOGLE_ID)};", mimetype="application/javascript")
@@ -628,7 +646,6 @@ def customer_enquiry_rows():
     return [row for row in db.get("enquiries", [])
             if str(row.get("type", "")).strip().lower() not in system_types
             and "consultation" not in str(row.get("type", "")).lower()]
-
 
 
 def mail_send(to_email, subject, body_text):
