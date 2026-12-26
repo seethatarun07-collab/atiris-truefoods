@@ -1,17 +1,17 @@
+
 .env
 .env.*
 !.env.example
+
 venv/
-venv314/
+.venv/
+
+data/
 __pycache__/
-*.py[cod]
+*.pyc
+
+Git-*.exe
+
+venv314/
 db.json
-check_temp.js
-map_check.js
 
-.venv_local/
-
-.venv_local/
-
-data/db.json
-data/check_index_*.js

@@ -649,39 +649,29 @@ def customer_enquiry_rows():
 
 
 def mail_send(to_email, subject, body_text):
-    """Send transactional email through Resend HTTPS API."""
-    import requests as http_requests
-
-    api_key = os.getenv("RESEND_API_KEY", "").strip()
-    sender = os.getenv("MAIL_FROM", "").strip()
-
-    if not api_key or not sender:
-        print("Resend email configuration is incomplete.")
+    host = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "")
+    sender = os.getenv("MAIL_FROM", username).strip()
+    if not username or not password or not sender:
         return False
-
-    try:
-        response = http_requests.post(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "from": sender,
-                "to": [to_email],
-                "subject": subject,
-                "text": body_text,
-            },
-            timeout=20,
-        )
-
-        response.raise_for_status()
-        return True
-
-    except http_requests.RequestException as exc:
-        print(f"Resend email delivery failed: {exc}")
-        return False
-
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg.set_content(body_text)
+    context = ssl.create_default_context()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
+            server.login(username, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=20) as server:
+            server.ehlo(); server.starttls(context=context); server.ehlo()
+            server.login(username, password)
+            server.send_message(msg)
+    return True
 
 
 def make_otp():
