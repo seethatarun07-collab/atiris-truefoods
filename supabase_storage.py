@@ -1,5 +1,6 @@
 import json
 import os
+import uuid
 from collections import Counter
 
 from dotenv import load_dotenv
@@ -235,7 +236,7 @@ def migrate_local_snapshot():
             event_counts[key] -= 1
         else:
             client.table("events").insert({
-                "event_id": "local-import",
+                "event_id": str(uuid.uuid4()),
                 "data": data,
             }).execute()
 
@@ -393,7 +394,7 @@ def sync_snapshot(db, previous):
             old_counts[key] -= 1
         else:
             client.table("events").insert({
-                "event_id": "app-event",
+                "event_id": str(uuid.uuid4()),
                 "data": item,
             }).execute()
 
