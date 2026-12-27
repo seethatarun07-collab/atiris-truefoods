@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/config.js",
+      "destination": "https://atiris-truefoods.onrender.com/config.js"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://atiris-truefoods.onrender.com/api/:path*"
     }
