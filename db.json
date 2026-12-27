@@ -1,0 +1,659 @@
+{
+ "seq": 9,
+ "users": {
+  "fc@gmail.com": {
+   "hash": "$2b$12$tKVZ39mD6rfeJSiE8n8VIOw1y05H8L7eddSIjelC5omqQyur5KaXC",
+   "name": "final check",
+   "phone": "8431269567",
+   "created": "2026-12-07T14:28:30.947Z",
+   "business": "truefoods"
+  }
+ },
+ "bookings": [],
+ "enquiries": [
+  {
+   "t": "2026-12-07T14:28:30.947Z",
+   "id": "E9",
+   "msg": "₹500 welcome coupon issued",
+   "name": "final check",
+   "type": "Account created",
+   "email": "fc@gmail.com",
+   "phone": "8431269567"
+  }
+ ],
+ "affiliates": {},
+ "staff": {
+  "admin": {
+   "hash": "$2b$12$kAkR6rI9JubuXcxMu6e9GOULf.7q/6WOFyCfbVBUXlK7sAKOJCON2",
+   "role": "admin"
+  }
+ },
+ "serviceability": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "Polygon",
+     "coordinates": [
+      [
+       [
+        77.88591109041826,
+        17.32873509574627
+       ],
+       [
+        77.88110771030452,
+        17.18082670161379
+       ],
+       [
+        77.95544706329214,
+        17.17992629342952
+       ],
+       [
+        77.99772202291547,
+        17.14788400463661
+       ],
+       [
+        78.04308787158311,
+        17.11994628266955
+       ],
+       [
+        78.0911077113729,
+        17.09638218306322
+       ],
+       [
+        78.14131908497735,
+        17.07741864097826
+       ],
+       [
+        78.19323842942032,
+        17.06323828569148
+       ],
+       [
+        78.24636573303283,
+        17.05397768177606
+       ],
+       [
+        78.30018935083875,
+        17.04972601391007
+       ],
+       [
+        78.35419093197562,
+        17.05052422797926
+       ],
+       [
+        78.40785041169684,
+        17.05636463674579
+       ],
+       [
+        78.46065101987942,
+        17.06719099388055
+       ],
+       [
+        78.51208425780284,
+        17.08289903564604
+       ],
+       [
+        78.56165479526959,
+        17.10333748501317
+       ],
+       [
+        78.60888524090589,
+        17.12830950854175
+       ],
+       [
+        78.65332073970146,
+        17.15757461199409
+       ],
+       [
+        78.69453335351197,
+        17.19085095642602
+       ],
+       [
+        78.73212618233734,
+        17.22781807244995
+       ],
+       [
+        78.75945131452835,
+        17.26736700380855
+       ],
+       [
+        78.61641815810896,
+        17.25180659512856
+       ],
+       [
+        78.65624891700483,
+        17.31935472553733
+       ],
+       [
+        78.68936823204436,
+        17.39021068103603
+       ],
+       [
+        78.67784631427243,
+        17.44921921694844
+       ],
+       [
+        78.63889986291119,
+        17.53791009246672
+       ],
+       [
+        78.58913551796276,
+        17.58059297909567
+       ],
+       [
+        78.64928559833437,
+        17.63229701512529
+       ],
+       [
+        78.58386848147832,
+        17.66959501357321
+       ],
+       [
+        78.59434535824336,
+        17.71860372588323
+       ],
+       [
+        78.61620376775176,
+        17.77151007855067
+       ],
+       [
+        78.62039131375947,
+        17.79619187097008
+       ],
+       [
+        78.62719705215365,
+        17.80995715226292
+       ],
+       [
+        78.65825278009173,
+        17.83214900879353
+       ],
+       [
+        78.68874033241859,
+        17.8434855144497
+       ],
+       [
+        78.6986990448159,
+        17.85848782135653
+       ],
+       [
+        78.64183068093396,
+        17.89653972271024
+       ],
+       [
+        78.61845426946,
+        17.95316454026092
+       ],
+       [
+        78.61153826601017,
+        17.99275625396114
+       ],
+       [
+        78.59424892547972,
+        18.02822750846542
+       ],
+       [
+        78.54622908568993,
+        18.05179160807175
+       ],
+       [
+        78.49601771208548,
+        18.07075515015671
+       ],
+       [
+        78.44409836764251,
+        18.08493550544349
+       ],
+       [
+        78.43856465290463,
+        18.1267918459466
+       ],
+       [
+        78.39926697694665,
+        18.10367835310491
+       ],
+       [
+        78.26880312422688,
+        18.07139579362019
+       ],
+       [
+        78.25746076473604,
+        18.0709340180912
+       ],
+       [
+        78.25586527029711,
+        18.05674610335975
+       ],
+       [
+        78.2398147773118,
+        18.05995850718584
+       ],
+       [
+        78.24957975574947,
+        18.04776791697032
+       ],
+       [
+        78.2362792717348,
+        18.04259848602525
+       ],
+       [
+        78.23437340587546,
+        18.03400409149377
+       ],
+       [
+        78.22759833929761,
+        18.02483896188728
+       ],
+       [
+        78.22698646588232,
+        18.01054666358302
+       ],
+       [
+        78.22153507580431,
+        17.9862751243464
+       ],
+       [
+        78.20464620106723,
+        17.96304975065494
+       ],
+       [
+        78.0625991126939,
+        17.84179456549934
+       ],
+       [
+        77.96163605684991,
+        17.76553905763482
+       ],
+       [
+        77.9416588032155,
+        17.6939342541315
+       ],
+       [
+        77.91749983147277,
+        17.63026774158946
+       ],
+       [
+        77.87815093818509,
+        17.60742289939536
+       ],
+       [
+        77.74368778463062,
+        17.53549802546111
+       ],
+       [
+        77.79869882566503,
+        17.52402697954983
+       ],
+       [
+        77.81185532397373,
+        17.49923884178791
+       ],
+       [
+        77.82159465774562,
+        17.45432835169463
+       ],
+       [
+        77.83664009054112,
+        17.39458447859504
+       ],
+       [
+        77.86450724337031,
+        17.36219487329187
+       ],
+       [
+        77.88591109041826,
+        17.32873509574627
+       ]
+      ]
+     ]
+    },
+    "properties": {
+     "name": "Atiris Foods",
+     "active": true
+    }
+   }
+  ]
+ },
+ "catalog": {
+  "version": 1,
+  "products": {
+   "buf": {
+    "cat": "ghee-buffalo",
+    "available": true
+   },
+   "cow": {
+    "cat": "ghee-cow",
+    "available": true
+   },
+   "gnd": {
+    "cat": "oil-groundnut",
+    "available": true
+   },
+   "mfl": {
+    "cat": "honey-multiflower",
+    "available": true
+   },
+   "saf": {
+    "cat": "oil-safflower",
+    "available": true
+   },
+   "sfl": {
+    "cat": "honey-single",
+    "available": true
+   },
+   "sun": {
+    "cat": "oil-sunflower",
+    "available": true
+   }
+  },
+  "categories": [
+   {
+    "id": "oils",
+    "desc": "Everyday cooking oils in 1 L and 5 L packs.",
+    "icon": "🌻",
+    "name": "Edible Oils",
+    "order": 10
+   },
+   {
+    "id": "oil-sunflower",
+    "name": "Sunflower Oil",
+    "order": 1,
+    "parent": "oils"
+   },
+   {
+    "id": "oil-safflower",
+    "name": "Safflower Oil",
+    "order": 2,
+    "parent": "oils"
+   },
+   {
+    "id": "oil-groundnut",
+    "name": "Groundnut Oil",
+    "order": 3,
+    "parent": "oils"
+   },
+   {
+    "id": "ghee",
+    "desc": "Cow and buffalo ghee in a 500 ml jar.",
+    "icon": "🧈",
+    "name": "Ghee",
+    "order": 20
+   },
+   {
+    "id": "ghee-cow",
+    "name": "Cow Ghee",
+    "order": 1,
+    "parent": "ghee"
+   },
+   {
+    "id": "ghee-buffalo",
+    "name": "Buffalo Ghee",
+    "order": 2,
+    "parent": "ghee"
+   },
+   {
+    "id": "honey",
+    "desc": "Multiflower and single flower honey in a 500 g bottle.",
+    "icon": "🍯",
+    "name": "Honey",
+    "order": 30
+   },
+   {
+    "id": "honey-multiflower",
+    "name": "Multiflower Honey",
+    "order": 1,
+    "parent": "honey"
+   },
+   {
+    "id": "honey-single",
+    "name": "Single Flower Honey",
+    "order": 2,
+    "parent": "honey"
+   },
+   {
+    "id": "new-arrivals",
+    "icon": "✨",
+    "name": "New Arrivals",
+    "order": 900,
+    "special": "new"
+   },
+   {
+    "id": "best-sellers",
+    "icon": "⭐",
+    "name": "Best Sellers",
+    "order": 910,
+    "special": "best"
+   }
+  ]
+ },
+ "orders": [
+  {
+   "t": "2026-12-07T14:35:00.384Z",
+   "id": "TF100366",
+   "ts": 1796654100384,
+   "add": "",
+   "aff": "",
+   "amt": 10629,
+   "geo": {
+    "type": "Point",
+    "coordinates": [
+     78.33251953125001,
+     17.41330042310781
+    ]
+   },
+   "lat": 17.41330042310781,
+   "lng": 78.33251953125001,
+   "pay": "Pay in full at start",
+   "acct": "",
+   "addr": "#TF100366 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · 135 MPM office quatres bhadravati\nnear eshwara temple, Shimoga, Karnataka - 577301 · Pay in full at start",
+   "city": "Shimoga",
+   "name": "sssss",
+   "type": "Basket booking",
+   "email": "sangeetham.bdvt1234@gmail.com",
+   "phone": "8431269567",
+   "stage": "Booked",
+   "state": "Karnataka",
+   "basket": "Sunflower Oil 5 L (month 1); Sunflower Oil 5 L (month 2); Sunflower Oil 5 L (month 3); Cow Ghee 500 ml; Multiflower Honey 500 g",
+   "coupon": 0,
+   "pincode": "577301",
+   "clientId": "TF100366",
+   "subtotal": 10629,
+   "couponCode": "",
+   "discountPct": 0,
+   "serviceability": {
+    "status": "serviceable",
+    "zoneId": "",
+    "zoneName": "Atiris Foods",
+    "checkedAt": "2026-12-07T14:35:00.383Z"
+   }
+  },
+  {
+   "t": "2026-12-07T14:36:22.979Z",
+   "id": "TF182968",
+   "ts": 1796654182979,
+   "add": "Sunflower Oil 1 L ?1",
+   "aff": "",
+   "amt": 11202,
+   "geo": {
+    "type": "Point",
+    "coordinates": [
+     78.27758789062501,
+     17.37136427650324
+    ]
+   },
+   "lat": 17.37136427650324,
+   "lng": 78.27758789062501,
+   "pay": "Pay in full at start",
+   "acct": "",
+   "addr": "#TF182968 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Add-ons: Sunflower Oil 1 L ×1 · Total ₹11,202 · Appoji Guda, Moinabad mandal, Ranga Reddy, Telangana, 501504, India, Appoji Guda, Telangana - 501504 · Pay in full at start",
+   "city": "Appoji Guda",
+   "name": "sasasasa",
+   "type": "Basket booking",
+   "email": "",
+   "phone": "9008201281",
+   "stage": "Booked",
+   "state": "Telangana",
+   "basket": "Sunflower Oil 5 L (month 1); Sunflower Oil 5 L (month 2); Sunflower Oil 5 L (month 3); Cow Ghee 500 ml; Multiflower Honey 500 g",
+   "coupon": 0,
+   "pincode": "501504",
+   "clientId": "TF182968",
+   "subtotal": 11202,
+   "couponCode": "",
+   "discountPct": 0,
+   "serviceability": {
+    "status": "serviceable",
+    "zoneId": "",
+    "zoneName": "Atiris Foods",
+    "checkedAt": "2026-12-07T14:36:22.979Z"
+   }
+  },
+  {
+   "t": "2026-12-07T14:29:06.172Z",
+   "id": "TF746119",
+   "ts": 1796653746172,
+   "add": "",
+   "aff": "",
+   "amt": 10629,
+   "geo": {
+    "type": "Point",
+    "coordinates": [
+     78.361876,
+     17.428992
+    ]
+   },
+   "lat": 17.428992,
+   "lng": 78.361876,
+   "pay": "Pay in full at start",
+   "acct": "",
+   "addr": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, I",
+   "city": "Hyderabad",
+   "name": "final check",
+   "type": "Basket booking",
+   "email": "fc@gmail.com",
+   "phone": "8431269567",
+   "stage": "Team call",
+   "state": "Telangana",
+   "basket": "Sunflower Oil 5 L (month 1); Sunflower Oil 5 L (month 2); Sunflower Oil 5 L (month 3); Cow Ghee 500 ml; Multiflower Honey 500 g",
+   "coupon": 0,
+   "pincode": "500032",
+   "clientId": "TF746119",
+   "location": {
+    "geo": {
+     "type": "Point",
+     "coordinates": [
+      78.361876,
+      17.428992
+     ]
+    },
+    "lat": 17.428992,
+    "lng": 78.361876,
+    "pin": "500032",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "source": "map_pin",
+    "address": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, I",
+    "accuracy": null,
+    "capturedAt": "2026-12-07T16:58:51.575Z",
+    "serviceability": {
+     "status": "serviceable",
+     "zoneId": "",
+     "zoneName": "Atiris Foods",
+     "checkedAt": "2026-12-07T16:58:51.886Z"
+    }
+   },
+   "subtotal": 10629,
+   "couponCode": "",
+   "orderAudit": [
+    {
+     "at": "2026-12-07T16:58:51.575Z",
+     "by": "truefoods_admin",
+     "action": "Customer contact and delivery location updated",
+     "updated": {
+      "lat": 17.428992,
+      "lng": 78.361876,
+      "addr": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, I",
+      "city": "Hyderabad",
+      "name": "final check",
+      "phone": "8431269567",
+      "state": "Telangana",
+      "pincode": "500032"
+     },
+     "previous": {
+      "lat": 17.431726350868043,
+      "lng": 78.32977294921876,
+      "addr": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, India, Hyderabad, Telangana - 500032 · Pay in full at start",
+      "city": "Hyderabad",
+      "name": "final check",
+      "phone": "8431269567",
+      "state": "Telangana",
+      "pincode": "500032"
+     }
+    },
+    {
+     "at": "2026-12-07T16:58:51.886Z",
+     "by": "truefoods_admin",
+     "action": "Order confirmed after team call"
+    }
+   ],
+   "confirmedAt": "2026-12-07T16:58:51.886Z",
+   "confirmedBy": "truefoods_admin",
+   "discountPct": 0,
+   "serviceability": {
+    "status": "serviceable",
+    "zoneId": "",
+    "zoneName": "Atiris Foods",
+    "checkedAt": "2026-12-07T16:58:51.886Z"
+   },
+   "locationHistory": [
+    {
+     "at": "2026-12-07T16:58:51.575Z",
+     "by": "truefoods_admin",
+     "updated": {
+      "lat": 17.428992,
+      "lng": 78.361876,
+      "addr": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, I",
+      "city": "Hyderabad",
+      "name": "final check",
+      "phone": "8431269567",
+      "state": "Telangana",
+      "pincode": "500032"
+     },
+     "previous": {
+      "lat": 17.431726350868043,
+      "lng": 78.32977294921876,
+      "addr": "#TF746119 · Family Basket: oil Sunflower Oil + Sunflower Oil + Sunflower Oil (3×5 L), Cow Ghee 500 ml, Multiflower Honey 500 g · Total ₹10,629 · My Home Krishe, Ward 105 Gachibowli, Greater Hyderabad Municipal Corporation West Zone, Hyderabad, Serilingampalle mandal, ರಂಗಾರೆಡ್ಡಿ, Telangana, 500032, India, Hyderabad, Telangana - 500032 · Pay in full at start",
+      "city": "Hyderabad",
+      "name": "final check",
+      "phone": "8431269567",
+      "state": "Telangana",
+      "pincode": "500032"
+     }
+    }
+   ]
+  }
+ ],
+ "events": [],
+ "coupons": {
+  "SAVE10": {
+   "code": "SAVE10",
+   "type": "fixed",
+   "used": 1,
+   "limit": null,
+   "value": 10.0,
+   "active": true,
+   "created": "2026-12-07T13:48:06.859Z",
+   "expires": "2026-12-08"
+  },
+  "RARE10": {
+   "code": "RARE10",
+   "type": "percent",
+   "value": 3.0,
+   "active": true,
+   "expires": "2026-12-09",
+   "limit": null,
+   "used": 0,
+   "created": "2026-12-07T17:19:15.071Z"
+  }
+ }
+}
